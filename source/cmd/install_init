@@ -1,0 +1,5 @@
+#!/bin/bash
+set -u
+APPDEST="${TRIM_APPDEST:-$(cd "$(dirname "$0")/../app" && pwd)}"
+mkdir -p "${TRIM_PKGETC:-$APPDEST/etc}" "${TRIM_PKGVAR:-$APPDEST/var}" "${TRIM_PKGVAR:-$APPDEST/var}/cache"
+exit 0

@@ -1,0 +1,12 @@
+# 构建时下载或生成
+source/app/server/node_modules/
+source/app/bin/
+source/tele2drive.fpk
+tools/fnpack
+tools/fnpack.exe
+tools/*.zip
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+*.log

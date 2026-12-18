@@ -1,0 +1,7 @@
+{
+  "defaults": {
+    "run-as": "root"
+  },
+  "username": "tele2drive",
+  "groupname": "tele2drive"
+}

@@ -1,0 +1,58 @@
+#!/bin/bash
+# Tele2Drive 生命周期：start / stop / status
+set -u
+
+APPDEST="${TRIM_APPDEST:-$(cd "$(dirname "$0")/../app" && pwd)}"
+ETCDIR="${TRIM_PKGETC:-$APPDEST/etc}"
+VARDIR="${TRIM_PKGVAR:-$APPDEST/var}"
+PIDFILE="$VARDIR/server.pid"
+LOGFILE="$VARDIR/server.log"
+
+find_node() {
+  if command -v node >/dev/null 2>&1; then command -v node; return; fi
+  for p in /var/apps/nodejs_v22/target/bin/node /var/apps/nodejs_v22/target/node /usr/local/bin/node /usr/bin/node; do
+    if [ -x "$p" ]; then echo "$p"; return; fi
+  done
+  return 1
+}
+
+alive() {
+  [ -f "$PIDFILE" ] || return 1
+  pid=$(cat "$PIDFILE" 2>/dev/null)
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+case "$1" in
+  start)
+    mkdir -p "$ETCDIR" "$VARDIR" "$VARDIR/cache"
+    chmod +x "$APPDEST/bin/"rclone-* 2>/dev/null || true
+    if alive; then exit 0; fi
+    NODE=$(find_node) || { echo "Node.js not found; install nodejs_v22" > "${TRIM_TEMP_LOGFILE:-/dev/null}"; exit 1; }
+    cd "$APPDEST/server" || exit 1
+    "$NODE" server.js >> "$LOGFILE" 2>&1 &
+    echo $! > "$PIDFILE"
+    sleep 1
+    alive || { echo "Tele2Drive failed to start; see $LOGFILE" > "${TRIM_TEMP_LOGFILE:-/dev/null}"; exit 1; }
+    exit 0
+    ;;
+  stop)
+    if alive; then
+      pid=$(cat "$PIDFILE")
+      kill "$pid" 2>/dev/null
+      for i in 1 2 3 4 5 6 7 8 9 10; do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.5
+      done
+      kill -9 "$pid" 2>/dev/null || true
+    fi
+    rm -f "$PIDFILE"
+    exit 0
+    ;;
+  status)
+    if alive; then exit 0; else exit 3; fi
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|status}" >&2
+    exit 1
+    ;;
+esac

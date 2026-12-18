@@ -1,0 +1,13 @@
+{
+  ".url": {
+    "tele2drive.main": {
+      "title": "Tele2Drive",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "gatewayPrefix": "/app/tele2drive",
+      "gatewaySocket": "app.sock",
+      "url": "/app/tele2drive",
+      "allUsers": true
+    }
+  }
+}

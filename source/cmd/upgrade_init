@@ -1,0 +1,6 @@
+#!/bin/bash
+# 升级前停止服务，保留配置与索引
+set -u
+BASE=$(cd "$(dirname "$0")" && pwd)
+"$BASE/main" stop >/dev/null 2>&1 || true
+exit 0

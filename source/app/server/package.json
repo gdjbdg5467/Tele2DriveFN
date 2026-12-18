@@ -1,0 +1,15 @@
+{
+  "name": "tele2drive-fnos-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Telegram-backed storage server for fnOS",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "big-integer": "^1.6.52",
+    "qrcode": "^1.5.4",
+    "telegram": "^2.26.0"
+  }
+}

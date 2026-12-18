@@ -1,0 +1,6 @@
+{
+  "name": "bufferutil",
+  "version": "4.0.0-js",
+  "description": "Architecture-neutral pure JS replacement used by the fnOS build",
+  "main": "index.js"
+}

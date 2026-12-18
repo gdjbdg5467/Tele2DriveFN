@@ -1,0 +1,35 @@
+[
+  {
+    "stepTitle": "Tele2Drive 安装说明",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "Tele2Drive 使用你自己的 Telegram 账号存储文件，会自动创建一个名为 Tele2Drive 的私有频道。请先到 my.telegram.org → API development tools 创建应用，取得 api_id 和 api_hash。应用会像硬盘一样挂载到一个本地目录，请填写你个人空间里的空目录（例如 /vol1/1000/Tele2Drive），挂载后可在飞牛「文件管理」中直接管理。为创建 FUSE 挂载，本应用需要 root 权限运行，建议仅在自有设备上使用。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_api_id",
+        "label": "api_id（可选，稍后可填）",
+        "initValue": ""
+      },
+      {
+        "type": "password",
+        "field": "wizard_api_hash",
+        "label": "api_hash（可选，稍后可填）",
+        "initValue": ""
+      },
+      {
+        "type": "text",
+        "field": "wizard_webdav_token",
+        "label": "WebDAV 访问令牌（留空自动生成）",
+        "initValue": ""
+      },
+      {
+        "type": "text",
+        "field": "wizard_mount_path",
+        "label": "本地挂载目录（个人空间中的空目录）",
+        "initValue": "/vol1/1000/Tele2Drive"
+      }
+    ]
+  }
+]

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tele2Drive · 飞牛 NAS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topo">
+  <div class="marca">
+    <img src="assets/icon.png" alt="">
+    <div><b>Tele2Drive</b><small>Telegram 网盘 · 飞牛 NAS</small></div>
+  </div>
+  <nav>
+    <a class="nav" href="#loginCard">登录</a>
+    <a class="nav" href="#driveCard">存储</a>
+    <a class="nav" href="#syncCard">同步</a>
+    <a class="nav" href="#optionsCard">设置</a>
+    <a class="nav" href="#logCard">日志</a>
+  </nav>
+  <div class="usuario" id="usuario"></div>
+</header>
+
+<main>
+  <div class="aviso beta">⚠️ <b>测试版本。</b> 请勿把唯一的重要文件只存在这里，务必在别处保留副本。</div>
+
+  <section class="cartao" id="loginCard">
+    <h1>登录 <span class="neon">Telegram</span></h1>
+    <p class="sub">登录成功后会自动创建私有频道 Tele2Drive，并自动挂载到本地目录。</p>
+    <div class="linha">
+      <label>api_id<input id="apiId" inputmode="numeric" placeholder="1234567" autocomplete="off"></label>
+      <label>api_hash<input id="apiHash" type="password" placeholder="32 位十六进制字符串" autocomplete="off"></label>
+    </div>
+    <div class="acoes">
+      <button class="prim" id="btSalvarChave">保存并校验密钥</button>
+      <span class="info-inline" id="chaveInfo"></span>
+    </div>
+    <div id="loginArea">
+      <h2>二维码登录</h2>
+      <div class="qrbox">
+        <img id="qrImg" alt="登录二维码">
+        <div id="qrLoading" class="qrcarr">正在生成二维码…</div>
+      </div>
+      <ol class="passos">
+        <li>在手机打开 Telegram</li>
+        <li>进入「设置 → 设备 → 链接桌面设备」</li>
+        <li>扫描上方二维码</li>
+      </ol>
+      <div class="acoes"><button class="sec" id="btCancelarQr">取消二维码</button></div>
+      <h2>或手机号登录</h2>
+      <div class="linha">
+        <label>手机号（含国家码）<input id="tel" placeholder="+8613800000000" inputmode="tel" autocomplete="off"></label>
+      </div>
+      <div class="acoes"><button class="sec" id="btCodigo">发送验证码</button></div>
+      <div class="linha">
+        <label>验证码<input id="cod" inputmode="numeric" maxlength="8" placeholder="12345"></label>
+        <label>两步验证密码（如有）<input id="senha" type="password" autocomplete="off"></label>
+      </div>
+      <div class="acoes">
+        <button class="prim" id="btEntrar">登录</button>
+        <button class="sec" id="btSairConta">退出登录</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="cartao" id="driveCard">
+    <h1>存储驱动器</h1>
+    <div class="disco" id="disco">
+      <div class="disco-icone"><img src="assets/icon.png" alt=""></div>
+      <div class="disco-info">
+        <h2>Tele2Drive</h2>
+        <p class="sub" id="mountStatus">未挂载</p>
+        <div class="barra"><i id="usageBar" style="width:2%"></i></div>
+        <small id="discoUso">0 B 已使用 · 空间不设上限</small>
+      </div>
+      <div class="disco-acoes">
+        <button class="prim" id="btMontar">挂载为本地目录</button>
+        <button class="sec oculto" id="btDesmontar">卸载</button>
+      </div>
+    </div>
+    <div class="aviso oculto" id="mountError"></div>
+    <div class="linha">
+      <label>本地挂载目录（飞牛个人空间中的空目录）<input id="mountPath" placeholder="/vol1/1000/Tele2Drive"></label>
+    </div>
+    <div class="acoes">
+      <button class="sec" id="btSalvarCaminho">保存目录</button>
+      <button class="sec" id="btDiagnosticar">查看挂载诊断</button>
+    </div>
+    <pre class="log oculto" id="diagBox"></pre>
+    <div class="grade">
+      <div class="numero"><b id="nArq">0</b><span>文件</span></div>
+      <div class="numero"><b id="nPastas">0</b><span>文件夹</span></div>
+      <div class="numero"><b id="nUso">0 B</b><span>已用空间</span></div>
+      <div class="numero"><b id="nModo">—</b><span>挂载方式</span></div>
+    </div>
+    <h2>传输</h2>
+    <div class="atividade" id="atividade"><p class="vazio">当前没有传输任务。</p></div>
+  </section>
+
+  <section class="cartao" id="syncCard">
+    <h1>同步 Telegram 已有文件</h1>
+    <p class="sub">把收藏消息、群组或频道里的文件加入网盘，不重复上传、不占用额外空间。</p>
+    <p class="dica caminho">目录结构：Tele2Drive / Telegram / 会话名称 / 照片 · 视频 · 音乐 · 文档 · 程序 · 压缩包 · 其他</p>
+    <h2>选择会话</h2>
+    <div class="linha">
+      <input id="filtroConv" placeholder="搜索会话…" autocomplete="off">
+      <button class="sec" id="btMarcarTodos">全选</button>
+      <button class="sec" id="btDesmarcarTodos">取消全选</button>
+    </div>
+    <div class="convs" id="convList"><p class="vazio">登录后加载会话列表。</p></div>
+    <div class="acoes">
+      <button class="sec" id="btSalvarConv">保存选择</button>
+      <button class="prim" id="btSincronizar">立即同步</button>
+    </div>
+    <p class="dica" id="syncStatus">尚未同步。</p>
+    <h2>计划任务</h2>
+    <label class="chave"><input type="checkbox" id="optSyncAuto"> 自动同步</label>
+    <div class="linha">
+      <label>方式<select id="syncModo"><option value="intervalo">按间隔</option><option value="horario">每天定时</option></select></label>
+      <label>间隔<select id="syncIntervalo">
+        <option value="5">5 分钟</option><option value="15">15 分钟</option><option value="30">30 分钟</option>
+        <option value="60">1 小时</option><option value="120">2 小时</option><option value="360">6 小时</option>
+        <option value="720">12 小时</option><option value="1440">每天一次</option>
+      </select></label>
+      <label>时间<input type="time" id="syncHorario" value="03:00"></label>
+    </div>
+    <div class="acoes"><button class="sec" id="btSalvarAgenda">保存计划</button></div>
+    <h2>文件夹 = 私有频道</h2>
+    <p class="dica">在网盘中创建的文件夹会对应一个同名私有频道；频道里发送的文件会同步到该文件夹。</p>
+    <div class="convs" id="folderList"><p class="vazio">还没有绑定频道的文件夹。</p></div>
+  </section>
+
+  <section class="cartao" id="optionsCard">
+    <h1>设置</h1>
+    <h2>文件加密（可选）</h2>
+    <p class="dica">开启后文件在上传前用 AES-256 加密，Telegram 里只保存乱码。密码不会保存在磁盘，忘记后无法恢复。</p>
+    <p class="dica" id="cifraStatus">当前未启用。</p>
+    <div class="linha">
+      <label>密码（至少 6 位）<input type="password" id="cifraSenha1"></label>
+      <label>重复密码<input type="password" id="cifraSenha2"></label>
+    </div>
+    <div class="acoes"><button class="prim" id="btCifraLigar">启用加密</button></div>
+    <div class="linha">
+      <label>加密密码<input type="password" id="cifraSenhaDesbloq"></label>
+    </div>
+    <div class="acoes"><button class="sec" id="btCifraDesbloq">解锁加密文件</button></div>
+    <div class="linha">
+      <label>当前密码<input type="password" id="cifraAtual"></label>
+      <label>新密码<input type="password" id="cifraNova1"></label>
+    </div>
+    <div class="acoes"><button class="sec" id="btCifraTrocar">修改密码</button></div>
+    <h2>索引与 WebDAV</h2>
+    <p class="dica">索引保存在本机，并定期备份到 Telegram 频道的置顶消息。WebDAV 地址与令牌：</p>
+    <p class="dica caminho" id="davInfo">—</p>
+    <div class="acoes">
+      <button class="sec" id="btBackup">立即备份索引</button>
+      <button class="sec" id="btRestaurar">从频道恢复索引</button>
+    </div>
+  </section>
+
+  <section class="cartao" id="logCard">
+    <h1>日志</h1>
+    <pre class="log" id="logBox"></pre>
+  </section>
+</main>
+
+<footer class="rodape">
+  <span>基于 Tele2Drive · 适配飞牛 NAS</span>
+  <span id="versaoApp">v1.0.0</span>
+</footer>
+
+<div id="toast" class="toast oculto"></div>
+<script src="app.js"></script>
+</body>
+</html>

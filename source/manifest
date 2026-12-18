@@ -1,0 +1,17 @@
+appname=tele2drive
+version=1.0.1
+display_name=Tele2Drive
+desc=把 Telegram 私有频道变成飞牛 NAS 的网盘：Web 文件管理、WebDAV 挂载、大文件分块、可选 AES-256 加密，数据只存在你自己的 Telegram 账号里。
+source=thirdparty
+platform=all
+maintainer=WorkBuddy
+maintainer_url=https://github.com/dimzfrantic/Tele2Drive
+os_min_version=1.1.3100
+desktop_uidir=ui
+desktop_applaunchname=tele2drive.main
+ctl_stop=true
+service_port=8978
+checkport=true
+install_dep_apps=nodejs_v22
+disable_authorization_path=true
+changelog=1.0.1 修复首次打开样式加载与 rclone 挂载认证；1.0.0 首版：原版 Tele2Drive 界面、Telegram 私有频道存储、rclone 本地目录挂载（文件管理可直接管理）、WebDAV、分块传输、加密与索引备份。
