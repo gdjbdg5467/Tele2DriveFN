@@ -111,9 +111,9 @@ docker rm -f tele2drive            # 停止并删除（/data 与挂载目录保�
 
 ```bash
 # 在包含 app/ 与 docker/ 的目录（项目根目录）执行
-docker build -f docker/Dockerfile -t 1dreamfish/tele2drive:latest .
+docker build -f docker/Dockerfile -t tele2drive:latest .
 
 # 多架构
 docker buildx build --platform linux/amd64,linux/arm64 \
-  -f docker/Dockerfile -t yourname/1dreamfish/tele2drive:latest --push .
+  -f docker/Dockerfile -t yourname/tele2drive:latest --push .
 ```
