@@ -53,7 +53,7 @@ Tele2Drive.fpk
 
 已构建的 `Tele2Drive.fpk` 放在仓库的 Releases 页面，可直接下载安装测试：
 
-[下载 Tele2Drive.fpk (v1.0.3)](https://github.com/gdjbdg5467/Tele2DriveFN/releases/download/v1.0.3/Tele2Drive.fpk)
+[下载 Tele2Drive.fpk (v1.0.4)](https://github.com/gdjbdg5467/Tele2DriveFN/releases/download/v1.0.4/Tele2Drive.fpk)
 
 ### 目录结构
 
@@ -162,3 +162,23 @@ bearer_token = 你的令牌
 - 飞牛打包工具：[fnpack](https://developer.fnnas.com/docs/cli/fnpack/)
 
 本项目保留原项目版权与许可声明，见仓库中的 `LICENSE` 与 `LICENCA.txt`；商标归各自所有者所有。
+
+## Docker 版
+
+除飞牛 fpk 外，还提供通用 Docker 镜像（x86_64 / arm64），可在群晖、威联通、Unraid、树莓派等任何支持 Docker 的设备上运行。
+
+```bash
+docker run -d --name tele2drive --restart unless-stopped \
+  --cap-add SYS_ADMIN --device /dev/fuse \
+  --security-opt apparmor=unconfined \
+  -p 8978:8978 \
+  -v "$PWD/data:/data" \
+  -v /vol1/1000/Tele2Drive:/mnt/tele2drive:shared \
+  -e TELE2DRIVE_API_ID=你的api_id \
+  -e TELE2DRIVE_API_HASH=你的api_hash \
+  tele2drive:latest
+```
+
+Web UI 在 `http://<NAS地址>:8978/`（根路径）。完整说明见 [`source/docker/README.md`](source/docker/README.md)，含环境变量清单、docker compose 用法、免 FUSE 的纯 WebDAV 方式，以及从 fpk 版迁移数据的方法。
+
+构建镜像：在 `source/` 目录下执行 `docker build -f docker/Dockerfile -t tele2drive:latest .`

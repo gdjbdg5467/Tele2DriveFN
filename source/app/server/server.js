@@ -16,8 +16,10 @@ const APPDEST = process.env.TRIM_APPDEST || path.resolve(__dirname, '..');
 const ETC = process.env.TRIM_PKGETC || path.join(APPDEST, 'etc');
 const VAR = process.env.TRIM_PKGVAR || path.join(APPDEST, 'var');
 const PORT = Number(process.env.TRIM_SERVICE_PORT || process.env.PORT || 8978);
-const SOCKET = process.env.TELE2DRIVE_SOCKET || path.join(APPDEST, 'app.sock');
-const PREFIX = '/app/tele2drive';
+// TELE2DRIVE_SOCKET 设为空字符串可关闭 Unix socket（Docker 场景）
+const SOCKET = process.env.TELE2DRIVE_SOCKET === '' ? null : (process.env.TELE2DRIVE_SOCKET || path.join(APPDEST, 'app.sock'));
+// TELE2DRIVE_PREFIX 设为空字符串则 Web UI 挂在根路径（Docker 场景）
+const PREFIX = (process.env.TELE2DRIVE_PREFIX !== undefined ? process.env.TELE2DRIVE_PREFIX : '/app/tele2drive').replace(/\/+$/, '');
 const CONFIG_FILE = path.join(ETC, 'config.json');
 const INDEX_FILE = path.join(VAR, 'index.json');
 const VERSION = '1.0.0';
@@ -39,6 +41,29 @@ function saveConfig() {
   fs.writeFileSync(tmp, JSON.stringify(config, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, CONFIG_FILE);
 }
+// Docker / 通用部署：用环境变量做首次初始化；已保存的配置优先，不会被覆盖
+(function seedFromEnv() {
+  const env = process.env;
+  const seed = (key, value) => {
+    if (value === undefined || value === null || String(value).trim() === '') return;
+    if (config[key] !== undefined && config[key] !== null && config[key] !== '') return;
+    config[key] = value;
+  };
+  seed('apiId', env.TELE2DRIVE_API_ID ? Number(env.TELE2DRIVE_API_ID) : undefined);
+  seed('apiHash', env.TELE2DRIVE_API_HASH);
+  seed('webdavToken', env.TELE2DRIVE_WEBDAV_TOKEN);
+  seed('mountPath', env.TELE2DRIVE_MOUNT_PATH);
+  if (env.TELE2DRIVE_AUTO_MOUNT !== undefined && config.autoMount === undefined) {
+    config.autoMount = !/^(0|false|no|off)$/i.test(env.TELE2DRIVE_AUTO_MOUNT);
+  }
+  if (env.TELE2DRIVE_SYNC_AUTO !== undefined && config.syncAuto === undefined) {
+    config.syncAuto = !/^(0|false|no|off)$/i.test(env.TELE2DRIVE_SYNC_AUTO);
+  }
+  seed('syncModo', env.TELE2DRIVE_SYNC_MODO);
+  if (env.TELE2DRIVE_SYNC_INTERVALO) seed('syncIntervalo', Number(env.TELE2DRIVE_SYNC_INTERVALO));
+  seed('syncHorario', env.TELE2DRIVE_SYNC_HORARIO);
+  saveConfig();
+})();
 if (!config.webdavToken) {
   config.webdavToken = crypto.randomBytes(24).toString('hex');
   saveConfig();
@@ -320,11 +345,14 @@ function writeRcloneConfig() {
 writeRcloneConfig();
 
 function rcloneBin() {
-  const arch = String(process.env.TRIM_SYS_ARCH || '').toLowerCase();
+  if (process.env.RCLONE_BIN && fs.existsSync(process.env.RCLONE_BIN)) return process.env.RCLONE_BIN;
+  const arch = String(process.env.TRIM_SYS_ARCH || process.arch || '').toLowerCase();
   const name = /arm|aarch/.test(arch) && !/x86_64|amd64/.test(arch) ? 'rclone-arm64' : 'rclone-amd64';
   const p = path.join(APPDEST, 'bin', name);
-  if (!fs.existsSync(p)) throw new Error(`找不到对应架构的 rclone：${name}`);
-  return p;
+  if (fs.existsSync(p)) return p;
+  const sys = runCmd('which', ['rclone']);
+  if (sys) return sys;
+  throw new Error(`找不到 rclone（可设置环境变量 RCLONE_BIN 指定路径）：${name}`);
 }
 
 function mountInfo() {
@@ -360,6 +388,9 @@ async function mountDrive(letter) {
   const ownerSource = path.dirname(mountPath);
   const nums = runCmd('stat', ['-c', '%u:%g', fs.existsSync(ownerSource) ? ownerSource : mountPath]);
   if (/^\d+:\d+$/.test(nums)) { uid = Number(nums.split(':')[0]); gid = Number(nums.split(':')[1]); }
+  // Docker 场景：用环境变量显式指定挂载后文件属主
+  if (process.env.TELE2DRIVE_UID) uid = Number(process.env.TELE2DRIVE_UID);
+  if (process.env.TELE2DRIVE_GID) gid = Number(process.env.TELE2DRIVE_GID);
   const args = [
     'mount', 'tele2drive:', mountPath,
     '--config', RCLONE_CONF,
@@ -544,7 +575,7 @@ function serveStatic(res, rel, req) {
 }
 function injectToken(buf, req) {
   const urlPath = req ? new URL(req.url, 'http://x').pathname : '/';
-  const base = urlPath.startsWith(PREFIX) ? PREFIX + '/' : '/';
+  const base = PREFIX && urlPath.startsWith(PREFIX) ? PREFIX + '/' : '/';
   const tag = `<base href="${base}"></head>`;
   let s = buf.toString('utf8');
   s = s.includes('</head>') ? s.replace('</head>', tag) : tag + s;
@@ -620,8 +651,13 @@ async function route(req, res) {
     return dav.handle(req, res);
   }
 
-  if (pathname.startsWith(PREFIX + '/')) pathname = pathname.slice(PREFIX.length);
-  else if (pathname === PREFIX) pathname = '/';
+  if (PREFIX && pathname.startsWith(PREFIX + '/')) pathname = pathname.slice(PREFIX.length);
+  else if (PREFIX && pathname === PREFIX) pathname = '/';
+
+  if (pathname === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ ok: true, version: VERSION, loggedIn: ready, mounted: !!mountInfo() }));
+  }
 
   if (pathname === '/token.js' && (req.method === 'GET' || req.method === 'HEAD')) {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -1100,7 +1136,7 @@ async function main() {
   tcp.keepAliveTimeout = 30000;
   await listen(tcp, PORT, `TCP ${PORT}`);
 
-  try {
+  if (SOCKET) try {
     fs.rmSync(SOCKET, { force: true });
     const sock = http.createServer(handler);
     sock.requestTimeout = 0;

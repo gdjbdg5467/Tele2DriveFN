@@ -1,0 +1,7 @@
+app/server/node_modules
+app/bin
+app/ui/images
+*.fpk
+data
+mount
+.git

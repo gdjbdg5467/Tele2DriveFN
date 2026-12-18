@@ -1,0 +1,42 @@
+services:
+  tele2drive:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: tele2drive:latest
+    container_name: tele2drive
+    restart: unless-stopped
+
+    # FUSE 挂载必需：SYS_ADMIN 权限 + /dev/fuse 设备
+    cap_add:
+      - SYS_ADMIN
+    devices:
+      - /dev/fuse
+    security_opt:
+      - apparmor:unconfined
+
+    ports:
+      - "8978:8978"
+
+    volumes:
+      # 配置、索引、日志（必须持久化）
+      - ./data:/data
+      # 挂载点：必须用 shared 传播，容器内的 FUSE 挂载才能在宿主机看到
+      - /vol1/1000/Tele2Drive:/mnt/tele2drive:shared
+
+    environment:
+      # 必填：到 https://my.telegram.org/apps 申请
+      TELE2DRIVE_API_ID: "${TELE2DRIVE_API_ID}"
+      TELE2DRIVE_API_HASH: "${TELE2DRIVE_API_HASH}"
+      # 留空则自动生成；填了则固定，便于外部 WebDAV 客户端长期使用
+      TELE2DRIVE_WEBDAV_TOKEN: "${TELE2DRIVE_WEBDAV_TOKEN:-}"
+      TELE2DRIVE_MOUNT_PATH: /mnt/tele2drive
+      # 挂载后文件属主（宿主机用户 uid/gid，id 命令可查）
+      TELE2DRIVE_UID: "${TELE2DRIVE_UID:-1000}"
+      TELE2DRIVE_GID: "${TELE2DRIVE_GID:-1000}"
+      TELE2DRIVE_AUTO_MOUNT: "true"
+      TELE2DRIVE_SYNC_AUTO: "${TELE2DRIVE_SYNC_AUTO:-false}"
+      TELE2DRIVE_SYNC_MODO: "${TELE2DRIVE_SYNC_MODO:-intervalo}"
+      TELE2DRIVE_SYNC_INTERVALO: "${TELE2DRIVE_SYNC_INTERVALO:-60}"
+      TELE2DRIVE_SYNC_HORARIO: "${TELE2DRIVE_SYNC_HORARIO:-03:00}"
+      TZ: Asia/Shanghai
