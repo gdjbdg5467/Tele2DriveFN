@@ -2,6 +2,7 @@
 source/app/server/node_modules/
 source/app/bin/
 source/tele2drive.fpk
+Tele2Drive.fpk
 tools/fnpack
 tools/fnpack.exe
 tools/*.zip
