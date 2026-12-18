@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const os = require('os');
 const { spawn, execFileSync } = require('child_process');
 const QRCode = require('qrcode');
-const { IndexStore, norm, parentOf, baseOf } = require('./lib/index-store');
+const { IndexStore, norm, parentOf, baseOf, tagOf } = require('./lib/index-store');
 const { createVault, openVault, wrapKey } = require('./lib/crypto');
 const { TelegramStorage, validateKey, mediaInfo, CHANNEL_TITLE, PART_SIZE } = require('./lib/telegram');
 const { DAV } = require('./lib/webdav');
@@ -124,19 +124,30 @@ function scheduleBackup() {
 }
 
 // ---------- 共享的删除逻辑：只删不再被引用的 Telegram 消息 ----------
+// 只有本应用自己上传的消息（主频道，或带 owner 标记的文件夹频道）才允许删除；
+// 从别的会话「导入」的消息永远不删，避免误删用户原频道里的文件。
 function deleteUnused(parts) {
   if (!storage || !parts || !parts.length) return;
   const used = index.usedTags();
   const groups = new Map();
   for (const p of parts) {
+    if (p.chat && !p.owner) continue; // 导入的消息不删除
     const tag = p.chat ? `${p.chat.type}${p.chat.id || ''}:${p.msgId}` : `main:${p.msgId}`;
     if (used.has(tag)) continue;
-    if (p.chat && p.chat.type !== 'channel') continue; // 导入的消息不删除
     const k = JSON.stringify(p.chat || null);
     if (!groups.has(k)) groups.set(k, { ref: p.chat || null, items: [] });
     groups.get(k).items.push(p);
   }
   for (const { ref, items } of groups.values()) storage.deleteMessages(items, ref).catch((e) => log('[delete]', e.message));
+}
+
+// 索引备份消息（Telegram 里的索引文件）不是用户文件，同步/导入时必须跳过。
+const INDEX_BACKUP_RE = /^(tele2drive-index|teledisco-indice)(\s*\(\d+\))?\.json$/i;
+function isIndexBackup(x) {
+  const name = String((x.info && x.info.name) || '');
+  const caption = String((x.msg && x.msg.message) || '');
+  if (INDEX_BACKUP_RE.test(name)) return true;
+  return /#tele2drive-v1|#teledisco-v1/i.test(caption) && /index\s+rev/i.test(caption);
 }
 
 function channelForPath(filePath) {
@@ -440,6 +451,35 @@ function nodeView(n) {
   return v;
 }
 
+// 清理索引里的重复条目：同一批 Telegram 消息只保留一个文件节点，
+// 并移除被误导入的索引备份文件。只改索引，不删除任何 Telegram 消息。
+function dedupeIndex({ dryRun = false } = {}) {
+  const groups = new Map();
+  const removals = [];
+  for (const node of index.nodes.values()) {
+    if (node.type !== 'file') continue;
+    if (INDEX_BACKUP_RE.test(baseOf(node.path))) {
+      removals.push({ path: node.path, reason: 'index-backup' });
+      continue;
+    }
+    const key = (node.parts || []).map(tagOf).sort().join('|');
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(node);
+  }
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => (a.ctime || 0) - (b.ctime || 0) || a.path.length - b.path.length || a.path.localeCompare(b.path));
+    for (const n of list.slice(1)) removals.push({ path: n.path, reason: 'duplicate', keep: list[0].path });
+  }
+  if (!dryRun) {
+    for (const r of removals) {
+      try { index.remove(r.path); } catch (e) { log('[dedupe]', r.path, e.message); }
+    }
+  }
+  return { ok: true, dryRun, removed: removals.length, items: removals.slice(0, 200), stats: index.stats() };
+}
+
 function uniqueName(dir, name) {
   let candidate = name;
   const ext = path.extname(name);
@@ -568,16 +608,28 @@ async function api(req, res, url, p) {
         try {
           const dir = norm('/Telegram/' + String(conv.title || conv.key).replace(/[\\/:*?"<>|]/g, '_'));
           index.mkdirp(dir);
-          let added = 0;
-          for await (const x of storage.scanMedia(conv.ref, 0)) {
+          // 已存在于索引里的 Telegram 消息不再重复导入
+          const known = index.usedTags();
+          const cursor = Number((config.syncCursor || {})[conv.key] || 0);
+          let added = 0, skipped = 0, maxId = cursor;
+          for await (const x of storage.scanMedia(conv.ref, cursor)) {
+            if (x.msg.id > maxId) maxId = x.msg.id;
+            if (isIndexBackup(x)) { skipped++; continue; }
+            const tag = `${conv.ref.type}${conv.ref.id || ''}:${x.msg.id}`;
+            if (known.has(tag)) { skipped++; continue; }
             const name = uniqueName(dir, x.info.name);
             index.putFile(dir === '/' ? '/' + name : dir + '/' + name, {
               size: x.info.size,
               parts: [{ msgId: x.msg.id, size: x.info.size, chat: conv.ref, thumb: x.info.thumb }],
               mtime: (x.msg.date || 0) * 1000,
             });
-            if (++added >= 100) break;
+            known.add(tag);
+            added++;
           }
+          // 完整扫描后推进游标，下次只扫描新消息；已存在的消息靠 known 集合兜底
+          config.syncCursor = config.syncCursor || {};
+          config.syncCursor[conv.key] = maxId;
+          log('[sync]', conv.key, '新增', added, '跳过', skipped);
         } catch (e) { log('[sync]', conv.key, e.message); }
       }
       config.syncUltimo = Date.now();
@@ -585,6 +637,14 @@ async function api(req, res, url, p) {
       index.saveNow();
     })().catch((e) => log('[sync]', e.message));
     return json(res, 200, { ok: true });
+  }
+
+  if (p === '/api/sync/dedupe' && method === 'POST') {
+    requireReady();
+    const body = await readJson(req).catch(() => ({}));
+    const result = dedupeIndex({ dryRun: !!(body && body.dryRun) });
+    if (!result.dryRun) index.saveNow();
+    return json(res, 200, result);
   }
 
   if (p === '/api/status' && method === 'GET') {
@@ -850,9 +910,12 @@ async function api(req, res, url, p) {
     const convs = await storage.listConversations();
     const conv = convs.find((c) => c.key === key);
     if (!conv) throw Object.assign(new Error('会话不存在'), { code: 'ENOENT' });
+    const known = index.usedTags();
     const items = [];
     for await (const x of storage.scanMedia(conv.ref, 0)) {
-      items.push({ id: x.msg.id, name: x.info.name, size: x.info.size, mime: x.info.mime });
+      if (isIndexBackup(x)) continue;
+      const tag = `${conv.ref.type}${conv.ref.id || ''}:${x.msg.id}`;
+      items.push({ id: x.msg.id, name: x.info.name, size: x.info.size, mime: x.info.mime, imported: known.has(tag) });
       if (items.length >= limit) break;
     }
     return json(res, 200, { title: conv.title, items });
@@ -860,25 +923,31 @@ async function api(req, res, url, p) {
 
   if (p === '/api/import/run' && method === 'POST') {
     requireReady();
-    const { key, target, limit, minId } = await readJson(req);
+    const { key, target, limit, minId, force } = await readJson(req);
     const convs = await storage.listConversations();
     const conv = convs.find((c) => c.key === key);
     if (!conv) throw Object.assign(new Error('会话不存在'), { code: 'ENOENT' });
     const dir = norm(target || '/import');
     index.mkdirp(dir);
+    const known = index.usedTags();
     const max = Math.min(200, Number(limit || 20));
-    let added = 0;
+    let added = 0, skipped = 0;
     for await (const x of storage.scanMedia(conv.ref, minId || 0)) {
+      if (isIndexBackup(x)) { skipped++; continue; }
+      const tag = `${conv.ref.type}${conv.ref.id || ''}:${x.msg.id}`;
+      if (!force && known.has(tag)) { skipped++; continue; }
       const name = uniqueName(dir, x.info.name);
       index.putFile(dir === '/' ? '/' + name : dir + '/' + name, {
         size: x.info.size,
         parts: [{ msgId: x.msg.id, size: x.info.size, chat: conv.ref, thumb: x.info.thumb }],
         mtime: (x.msg.date || 0) * 1000,
       });
+      known.add(tag);
       added++;
       if (added >= max) break;
     }
-    return json(res, 200, { ok: true, added, path: dir });
+    index.saveNow();
+    return json(res, 200, { ok: true, added, skipped, path: dir });
   }
 
   if (p === '/api/restore' && method === 'POST') {

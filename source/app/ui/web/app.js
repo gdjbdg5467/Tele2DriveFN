@@ -252,7 +252,18 @@ $('btSincronizar').onclick = async () => {
   try {
     if (convs) await post('/sync/config', { conversas: selection() });
     await post('/sync/run');
-    toast('已开始在后台同步');
+    toast('已开始在后台同步，只导入新文件');
+  } catch (e) { toast(e.message, true); }
+};
+$('btDedupe').onclick = async () => {
+  try {
+    const r = await post('/sync/dedupe', { dryRun: true });
+    if (!r.removed) return toast('没有发现重复文件');
+    if (!confirm('发现 ' + r.removed + ' 个重复条目（含索引备份文件）。\n只清理网盘里的重复条目，不会删除 Telegram 消息。\n\n前几项：\n' +
+      r.items.slice(0, 8).map((x) => '· ' + x.path).join('\n') + '\n\n确定清理吗？')) return;
+    const done = await post('/sync/dedupe', {});
+    toast('已清理 ' + done.removed + ' 个重复条目');
+    await refresh();
   } catch (e) { toast(e.message, true); }
 };
 $('optSyncAuto').onchange = async () => {

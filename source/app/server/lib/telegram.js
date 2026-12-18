@@ -487,12 +487,31 @@ class TelegramStorage {
   }
 
   // ---------- 索引云端备份 ----------
+  /** 上传新的索引备份，并清掉频道里旧的备份消息，只保留最新一条。 */
   async backupIndex(json) {
     const buf = Buffer.from(JSON.stringify(json));
     const r = await this.uploadBuffer({ name: INDEX_FILE_NAME, buffer: buf, caption: `${CHANNEL_MARK} index rev ${json.rev}` });
     try {
       await this.client.invoke(new Api.messages.UpdatePinnedMessage({ peer: this.peer, id: r.msgId, silent: true }));
     } catch {}
+    try {
+      const olds = [];
+      for await (const m of this.client.iterMessages(this.peer, { limit: 200, search: INDEX_FILE_NAME })) {
+        if (!m || m.id === r.msgId) continue;
+        const name = m.media && m.media.document && m.media.document.attributes
+          ? m.media.document.attributes.find((a) => a.fileName)?.fileName : null;
+        if (name === INDEX_FILE_NAME) olds.push(m.id);
+      }
+      if (olds.length) {
+        for (let i = 0; i < olds.length; i += 100) {
+          await this.client.invoke(new Api.channels.DeleteMessages({ channel: this.peer, id: olds.slice(i, i + 100) }));
+        }
+        for (const id of olds) this._msgCache.delete('main:' + id);
+        this.log('已清理旧索引备份消息:', olds.length);
+      }
+    } catch (e) {
+      this.log('清理旧索引备份失败:', e.message);
+    }
     return r.msgId;
   }
 
