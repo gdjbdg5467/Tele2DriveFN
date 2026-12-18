@@ -194,10 +194,14 @@ class IndexStore {
       if (nd.type === 'dir') for (const c of [...(this.children.get(key) || [])]) walk(c);
     };
     walk(srcK);
+    // 必须先固定源路径长度：下面会原地改写 nd.path（含 src 自身），
+    // 若继续用 src.path.length 会让子节点被截错位置。
+    const srcPath = src.path;
+    const srcParentKey = keyOf(parentOf(srcPath));
     for (const nd of items) { this.nodes.delete(keyOf(nd.path)); this.children.delete(keyOf(nd.path)); }
-    this.children.get(keyOf(parentOf(src.path)))?.delete(srcK);
+    this.children.get(srcParentKey)?.delete(srcK);
     for (const nd of items) {
-      nd.path = dst + nd.path.slice(src.path.length);
+      nd.path = dst + nd.path.slice(srcPath.length);
       nd.mtime = Date.now();
       this._insert(nd);
     }

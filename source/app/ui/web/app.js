@@ -86,9 +86,18 @@ function render(s) {
   }
 
   const sy = s.sync || {};
-  $('syncStatus').textContent = sy.ultimo
-    ? '上次同步：' + new Date(sy.ultimo).toLocaleString('zh-CN') + ' · 已选 ' + sy.marcadas + ' 个会话'
-    : '尚未同步。';
+  const syncParts = [];
+  if (sy.rodando) {
+    const p = sy.progresso;
+    syncParts.push('正在同步：' + (p ? (p.title || p.key) + ' → ' + p.dir : '…'));
+  } else {
+    syncParts.push(sy.ultimo ? '上次同步：' + new Date(sy.ultimo).toLocaleString('zh-CN') : '尚未同步。');
+  }
+  syncParts.push('已选 ' + (sy.marcadas || 0) + ' 个会话');
+  if (sy.auto && sy.proxima) syncParts.push('下次：' + new Date(sy.proxima).toLocaleString('zh-CN'));
+  else if (!sy.auto) syncParts.push('自动同步未开启');
+  if (sy.erro) syncParts.push('错误：' + sy.erro);
+  $('syncStatus').textContent = syncParts.join(' · ');
   if (document.activeElement !== $('optSyncAuto')) $('optSyncAuto').checked = !!sy.auto;
   if (!agendaTouched) {
     $('syncModo').value = sy.modo || 'intervalo';

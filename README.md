@@ -53,7 +53,7 @@ Tele2Drive.fpk
 
 已构建的 `Tele2Drive.fpk` 放在仓库的 Releases 页面，可直接下载安装测试：
 
-[下载 Tele2Drive.fpk (v1.0.2)](https://github.com/gdjbdg5467/Tele2DriveFN/releases/download/v1.0.2/Tele2Drive.fpk)
+[下载 Tele2Drive.fpk (v1.0.3)](https://github.com/gdjbdg5467/Tele2DriveFN/releases/download/v1.0.3/Tele2Drive.fpk)
 
 ### 目录结构
 

@@ -50,6 +50,7 @@ if (!config.mountPath) {
 
 const index = new IndexStore(INDEX_FILE);
 index.load();
+migrateLegacyPaths();
 
 let storage = null;
 let ready = false;
@@ -58,6 +59,8 @@ let loginState = 'idle'; // idle | code | password | qr
 const qrSessions = new Map();
 let backupTimer = null;
 let lastBackupRev = -1;
+let syncTimer = null;
+const syncState = { running: false, progress: null, lastError: null };
 
 function makeStorage() {
   if (!config.apiId || !config.apiHash) return null;
@@ -89,6 +92,7 @@ async function initStorage({ relogin = false } = {}) {
       ready = true;
       log('[init] Telegram 已连接:', user.name, '频道:', ch.title);
       scheduleBackup();
+      scheduleSync();
     } else {
       log('[init] 会话无效，等待登录');
     }
@@ -106,6 +110,7 @@ async function saveSessionAndChannel() {
   user = await storage.me();
   ready = true;
   scheduleBackup();
+  scheduleSync();
   log('[auth] 登录完成，频道:', ch.title);
   maybeAutoMount().catch((e) => log('[mount]', e.message));
 }
@@ -121,6 +126,116 @@ function scheduleBackup() {
       .catch((e) => log('[backup] 失败:', e.message));
   }, 5 * 60 * 1000);
   backupTimer.unref();
+}
+
+// ---------- 同步引擎（手动与自动共用） ----------
+function safeFolderName(t) {
+  return String(t || '').replace(/[\\/:*?"<>|]/g, '_').trim() || 'Telegram';
+}
+
+/** 把选中的会话里新出现的文件导入网盘，目录直接放在根目录下：/<会话名>。 */
+async function runSync(chosen, trigger = 'manual') {
+  if (syncState.running) throw Object.assign(new Error('同步正在进行中'), { code: 'EBUSY' });
+  const list = (chosen || []).filter((c) => c && c.on !== false);
+  if (!list.length) throw Object.assign(new Error('请先选择要同步的会话'), { code: 'EINVAL' });
+  syncState.running = true;
+  syncState.lastError = null;
+  let added = 0, skipped = 0;
+  try {
+    for (const conv of list) {
+      const dir = norm('/' + safeFolderName(conv.title || conv.key));
+      syncState.progress = { key: conv.key, title: conv.title || conv.key, dir };
+      try {
+        index.mkdirp(dir);
+        // 已存在于索引里的 Telegram 消息不再重复导入
+        const known = index.usedTags();
+        const cursor = Number((config.syncCursor || {})[conv.key] || 0);
+        let a = 0, s = 0, maxId = cursor;
+        for await (const x of storage.scanMedia(conv.ref, cursor)) {
+          if (x.msg.id > maxId) maxId = x.msg.id;
+          if (isIndexBackup(x)) { s++; continue; }
+          const tag = `${conv.ref.type}${conv.ref.id || ''}:${x.msg.id}`;
+          if (known.has(tag)) { s++; continue; }
+          const name = uniqueName(dir, x.info.name);
+          index.putFile(dir + '/' + name, {
+            size: x.info.size,
+            parts: [{ msgId: x.msg.id, size: x.info.size, chat: conv.ref, thumb: x.info.thumb }],
+            mtime: (x.msg.date || 0) * 1000,
+          });
+          known.add(tag);
+          a++;
+        }
+        // 完整扫描后推进游标，下次只扫描新消息；已存在的消息靠 known 集合兜底
+        config.syncCursor = config.syncCursor || {};
+        config.syncCursor[conv.key] = maxId;
+        added += a; skipped += s;
+        log('[sync]', trigger, conv.key, '新增', a, '跳过', s);
+      } catch (e) {
+        syncState.lastError = `${conv.title || conv.key}: ${e.message}`;
+        log('[sync]', conv.key, '失败:', e.message);
+      }
+    }
+    config.syncUltimo = Date.now();
+    saveConfig();
+    index.saveNow();
+    return { ok: true, added, skipped };
+  } finally {
+    syncState.running = false;
+    syncState.progress = null;
+  }
+}
+
+/** 计算下一次自动同步的时间戳；返回 null 表示不启用。 */
+function nextSyncAt(now = Date.now()) {
+  if (!config.syncAuto) return null;
+  const last = Number(config.syncUltimo) || 0;
+  if (config.syncModo === 'horario') {
+    const [hh, mm] = String(config.syncHorario || '03:00').split(':').map((n) => Number(n) || 0);
+    const d = new Date(now);
+    const today = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hh, mm, 0, 0).getTime();
+    if (now < today) return today;
+    if (last >= today) return today + 86400000; // 今天已同步过，明天同一时间
+    return now; // 已到点且今天还没同步，立即执行
+  }
+  const min = Math.max(5, Number(config.syncIntervalo) || 60);
+  return last ? last + min * 60000 : now;
+}
+
+function scheduleSync() {
+  if (syncTimer) clearInterval(syncTimer);
+  syncTimer = setInterval(() => {
+    if (!config.syncAuto || !ready || !storage || syncState.running) return;
+    const due = nextSyncAt();
+    if (due === null || Date.now() < due) return;
+    const chosen = (config.syncConversas || []).filter((c) => c.on);
+    if (!chosen.length) return;
+    runSync(chosen, 'auto').catch((e) => log('[sync] 自动同步失败:', e.message));
+  }, 60 * 1000);
+  syncTimer.unref();
+}
+
+// ---------- 旧路径迁移：/Telegram/<名称> → /<名称> ----------
+function migrateLegacyPaths() {
+  const LEGACY = '/Telegram';
+  const root = index.get(LEGACY);
+  if (!root || root.type !== 'dir') return;
+  let moved = 0;
+  for (const child of index.list(LEGACY)) {
+    const dest = '/' + baseOf(child.path);
+    try {
+      const exists = index.get(dest);
+      if (!exists) { index.move(child.path, dest, false); moved++; continue; }
+      if (exists.type === 'dir' && child.type === 'dir') {
+        for (const sub of index.list(child.path)) {
+          const d2 = dest + '/' + baseOf(sub.path);
+          if (!index.get(d2)) { index.move(sub.path, d2, false); moved++; }
+        }
+        if (!index.list(child.path).length) index.remove(child.path);
+      }
+    } catch (e) { log('[migrate]', child.path, e.message); }
+  }
+  try { if (!index.list(LEGACY).length) index.remove(LEGACY); } catch {}
+  if (moved) { index.saveNow(); log('[migrate] 已把 /Telegram 下的目录迁移到根目录，共', moved, '项'); }
 }
 
 // ---------- 共享的删除逻辑：只删不再被引用的 Telegram 消息 ----------
@@ -343,15 +458,16 @@ function originalState() {
     activity: [...dav.transfers.values()],
     log: logs.slice(-200),
     sync: {
-      rodando: false,
-      progresso: null,
+      rodando: syncState.running,
+      progresso: syncState.progress,
+      erro: syncState.lastError,
       ultimo: config.syncUltimo || null,
       marcadas: convs.filter((c) => c.on).length,
       auto: !!config.syncAuto,
       modo: config.syncModo || 'intervalo',
       intervaloMin: config.syncIntervalo || 60,
       horario: config.syncHorario || '03:00',
-      proxima: null,
+      proxima: nextSyncAt(),
       pastas: index.list('/')
         .filter((n) => n.type === 'dir' && n.channel)
         .map((n) => ({ path: n.path, title: n.channel.title, arquivos: index.list(n.path).filter((x) => x.type === 'file').length, off: false, apagado: false, chave: n.path })),
@@ -603,39 +719,8 @@ async function api(req, res, url, p) {
     requireReady();
     const chosen = (config.syncConversas || []).filter((c) => c.on);
     if (!chosen.length) throw Object.assign(new Error('请先选择要同步的会话'), { code: 'EINVAL' });
-    (async () => {
-      for (const conv of chosen) {
-        try {
-          const dir = norm('/Telegram/' + String(conv.title || conv.key).replace(/[\\/:*?"<>|]/g, '_'));
-          index.mkdirp(dir);
-          // 已存在于索引里的 Telegram 消息不再重复导入
-          const known = index.usedTags();
-          const cursor = Number((config.syncCursor || {})[conv.key] || 0);
-          let added = 0, skipped = 0, maxId = cursor;
-          for await (const x of storage.scanMedia(conv.ref, cursor)) {
-            if (x.msg.id > maxId) maxId = x.msg.id;
-            if (isIndexBackup(x)) { skipped++; continue; }
-            const tag = `${conv.ref.type}${conv.ref.id || ''}:${x.msg.id}`;
-            if (known.has(tag)) { skipped++; continue; }
-            const name = uniqueName(dir, x.info.name);
-            index.putFile(dir === '/' ? '/' + name : dir + '/' + name, {
-              size: x.info.size,
-              parts: [{ msgId: x.msg.id, size: x.info.size, chat: conv.ref, thumb: x.info.thumb }],
-              mtime: (x.msg.date || 0) * 1000,
-            });
-            known.add(tag);
-            added++;
-          }
-          // 完整扫描后推进游标，下次只扫描新消息；已存在的消息靠 known 集合兜底
-          config.syncCursor = config.syncCursor || {};
-          config.syncCursor[conv.key] = maxId;
-          log('[sync]', conv.key, '新增', added, '跳过', skipped);
-        } catch (e) { log('[sync]', conv.key, e.message); }
-      }
-      config.syncUltimo = Date.now();
-      saveConfig();
-      index.saveNow();
-    })().catch((e) => log('[sync]', e.message));
+    if (syncState.running) throw Object.assign(new Error('同步正在进行中'), { code: 'EBUSY' });
+    runSync(chosen, 'manual').catch((e) => log('[sync]', e.message));
     return json(res, 200, { ok: true });
   }
 
