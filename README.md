@@ -55,27 +55,6 @@ Tele2Drive.fpk
 
 [下载 Tele2Drive.fpk (v1.0.4)](https://github.com/gdjbdg5467/Tele2DriveFN/releases/download/v1.0.4/Tele2Drive.fpk)
 
-## Docker 版
-
-除飞牛 fpk 外，还提供通用 Docker 镜像（x86_64 / arm64），可在群晖、威联通、Unraid、树莓派等任何支持 Docker 的设备上运行。
-
-```bash
-docker run -d --name tele2drive --restart unless-stopped \
-  --cap-add SYS_ADMIN --device /dev/fuse \
-  --security-opt apparmor=unconfined \
-  -p 8978:8978 \
-  -v "$PWD/data:/data" \
-  -v /vol1/1000/Tele2Drive:/mnt/tele2drive:shared \
-  -e TELE2DRIVE_API_ID=你的api_id \
-  -e TELE2DRIVE_API_HASH=你的api_hash \
-  tele2drive:latest
-```
-
-Web UI 在 `http://<NAS地址>:8978/`（根路径）。完整说明见 [`source/docker/README.md`](source/docker/README.md)，含环境变量清单、docker compose 用法、免 FUSE 的纯 WebDAV 方式，以及从 fpk 版迁移数据的方法。
-
-构建镜像：在 `source/` 目录下执行 `docker build -f docker/Dockerfile -t tele2drive:latest .`
-
-
 ### 目录结构
 
 ```text
@@ -170,7 +149,7 @@ bearer_token = 你的令牌
 
 ## 已知限制
 
-- 本应用是挂载到个人目录，并在文件管理中显示。
+- 飞牛官方没有开放“注册为存储空间池”的接口，本应用是挂载到个人目录，并在文件管理中显示，不会出现在存储管理里作为一块新硬盘。
 - Telegram 单条消息上限约 2 GB，程序会自动拆分为多段；频繁改动的小文件（数据库、游戏安装目录）不适合该存储。
 - 本包为无签名调试包，仅用于本地安装测试。
 - 需要设备允许 FUSE 挂载；若挂载失败，请查看应用「存储」页的挂载诊断和日志。
@@ -184,4 +163,22 @@ bearer_token = 你的令牌
 
 本项目保留原项目版权与许可声明，见仓库中的 `LICENSE` 与 `LICENCA.txt`；商标归各自所有者所有。
 
+## Docker 版
 
+除飞牛 fpk 外，还提供通用 Docker 镜像（x86_64 / arm64），可在群晖、威联通、Unraid、树莓派等任何支持 Docker 的设备上运行。
+
+```bash
+docker run -d --name tele2drive --restart unless-stopped \
+  --cap-add SYS_ADMIN --device /dev/fuse \
+  --security-opt apparmor=unconfined \
+  -p 8978:8978 \
+  -v "$PWD/data:/data" \
+  -v /vol1/1000/Tele2Drive:/mnt/tele2drive:shared \
+  -e TELE2DRIVE_API_ID=你的api_id \
+  -e TELE2DRIVE_API_HASH=你的api_hash \
+  1dreamfish/tele2drive:latest
+```
+
+Web UI 在 `http://<NAS地址>:8978/`（根路径）。完整说明见 [`source/docker/README.md`](source/docker/README.md)，含环境变量清单、docker compose 用法、免 FUSE 的纯 WebDAV 方式，以及从 fpk 版迁移数据的方法。
+
+镜像地址：`docker pull 1dreamfish/tele2drive:latest`（多架构，x86_64 / arm64）。需要自己构建时，在 `source/` 目录下执行 `docker build -f docker/Dockerfile -t tele2drive:latest .`

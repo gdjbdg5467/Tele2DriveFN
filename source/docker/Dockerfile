@@ -28,9 +28,10 @@ RUN set -eux; \
 
 WORKDIR /app
 
-# 依赖：跳过可选依赖，避免原生模块编译；随后用纯 JS 实现替换 websocket 需要的两个加速模块
+# 依赖：跳过可选依赖与构建脚本（arm64 交叉构建时 node-gyp 无法编译原生模块），
+# 随后用纯 JS 实现覆盖 websocket 需要的两个加速模块
 COPY app/server/package.json ./server/package.json
-RUN cd server && npm install --omit=optional --no-audit --no-fund \
+RUN cd server && npm install --omit=optional --ignore-scripts --no-audit --no-fund \
  && rm -rf node_modules/bufferutil node_modules/utf-8-validate
 
 COPY docker/js-shims/bufferutil ./server/node_modules/bufferutil

@@ -1,9 +1,11 @@
 services:
   tele2drive:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-    image: tele2drive:latest
+    # 直接使用 Docker Hub 上的多架构镜像（amd64 / arm64）
+    # 如需本地构建，把下面两行取消注释并把 image 改回 tele2drive:latest
+    # build:
+    #   context: ..
+    #   dockerfile: docker/Dockerfile
+    image: 1dreamfish/tele2drive:latest
     container_name: tele2drive
     restart: unless-stopped
 

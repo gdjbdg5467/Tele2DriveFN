@@ -4,6 +4,12 @@
 
 ## 快速开始
 
+镜像已发布到 Docker Hub（多架构，x86_64 / arm64 自动匹配）：
+
+```bash
+docker pull 1dreamfish/tele2drive:latest
+```
+
 ```bash
 mkdir -p tele2drive && cd tele2drive
 # 1. 准备环境变量
@@ -25,7 +31,7 @@ docker run -d --name tele2drive --restart unless-stopped \
   -v "$PWD/data:/data" \
   -v /vol1/1000/Tele2Drive:/mnt/tele2drive:shared \
   --env-file .env \
-  tele2drive:latest
+  1dreamfish/tele2drive:latest
 ```
 
 打开 `http://<NAS地址>:8978/` 即可，扫码或用手机号登录 Telegram。
@@ -75,7 +81,7 @@ docker run -d --name tele2drive --restart unless-stopped \
   -v "$PWD/data:/data" \
   --env-file .env \
   -e TELE2DRIVE_AUTO_MOUNT=false \
-  tele2drive:latest
+  1dreamfish/tele2drive:latest
 ```
 
 然后在 NAS 的「文件管理 → 添加远程存储 → WebDAV」里填 `http://<NAS地址>:8978/dav`，用户名任意、密码填令牌（界面「设置 → 索引与 WebDAV」可复制）。
@@ -105,9 +111,9 @@ docker rm -f tele2drive            # 停止并删除（/data 与挂载目录保�
 
 ```bash
 # 在包含 app/ 与 docker/ 的目录（项目根目录）执行
-docker build -f docker/Dockerfile -t tele2drive:latest .
+docker build -f docker/Dockerfile -t 1dreamfish/tele2drive:latest .
 
 # 多架构
 docker buildx build --platform linux/amd64,linux/arm64 \
-  -f docker/Dockerfile -t yourname/tele2drive:latest --push .
+  -f docker/Dockerfile -t yourname/1dreamfish/tele2drive:latest --push .
 ```
